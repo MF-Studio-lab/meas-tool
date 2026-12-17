@@ -313,6 +313,7 @@
           <button type="button" id="btn-apply-camera-format" class="secondary" style="padding:4px 8px; font-size:11px;" title="套用並重開鏡頭">套用</button>
           <button type="button" id="btn-debug-caps" class="secondary" style="padding:4px 8px; font-size:11px;" title="列印裝置能力到 Console">除錯能力</button>
           <button type="button" id="btn-test-hires" class="secondary" style="padding:4px 8px; font-size:11px; background:#dc2626;" title="強制嘗試 MJPEG 1280×960 / 1920×1080">測試高解析度</button>
+          <button type="button" id="btn-upscale-toggle" class="secondary" style="padding:4px 8px; font-size:11px; background:#7c3aed;" title="軟體插值放大顯示（不增加光學解析度）">軟體插值 2×</button>
           <span id="camera-format-hint" style="font-size:10px; color:#64748b; flex:1;"></span>
         </div>
         <span id="cam-capability-hint" style="font-size:11px; color:#64748b;"></span>
@@ -444,33 +445,13 @@
     let filterContrast = 1.2;
     let filterSharpen = 0;
 
+    // ==================== 軟體插值放大（Upscale）狀態 ====================
+    let upscaleEnabled = false;      // 2× 軟體插值放大
+    let upscaleMode = 'bilinear';    // 'bilinear' | 'bicubic' | 'nearest'
+
     // ==================== 初始化鏡頭 ====================
     // preserveCalibration=true：換試件重新擷取，保留校正比例
     async function startCamera(preserveCalibration = false) {
-      // 檢查是否為安全環境（HTTPS 或 localhost）
-      const isSecure = window.isSecureContext || location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
-      
-      if (!isSecure) {
-        const currentUrl = location.href;
-        const msg = `目前不是安全環境，無法使用相機。\n\n目前網址：${currentUrl}\n\n原因：手機瀏覽器只允許在 HTTPS 或 localhost 下開啟相機。\n透過 http://樹莓派IP 存取屬於非安全連線，瀏覽器會直接封鎖 getUserMedia。\n\n【推薦解決方法（由快到穩）】\n1. 使用 cloudflared 或 ngrok 建立暫時 HTTPS 隧道（最快，約1分鐘）\n2. 在樹莓派設定自簽 HTTPS 憑證\n3. 把檔案放到 GitHub Pages / Netlify 等免費 HTTPS 空間\n\n詳細步驟請看後續說明。`;
-        alert(msg);
-        updateHint('請改用 HTTPS 連線。目前為 http://IP 非安全環境，相機被瀏覽器封鎖。');
-        document.getElementById('result-text').textContent = '相機無法使用：需要 HTTPS 環境（目前為 http://IP）。';
-        return;
-      }
-
-      // 檢查 mediaDevices 支援
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        // 嘗試舊版 API（極少數舊瀏覽器）
-        const getUserMedia = navigator.getUserMedia || navigator.webkitGetUserMedia || navigator.mozGetUserMedia || navigator.msGetUserMedia;
-        if (!getUserMedia) {
-          alert('此瀏覽器不支援相機存取（getUserMedia）。\n請改用最新版 Chrome、Safari 或 Edge。');
-          updateHint('瀏覽器不支援相機 API。');
-          return;
-        }
-        // 舊版 callback 寫法（很少需要）
-        alert('偵測到較舊的瀏覽器 API，建議更新瀏覽器以獲得最佳體驗。');
-      }
 
       try {
         if (stream) {
@@ -880,9 +861,11 @@
         overlay.height = canvas.height;
         overlay.style.width = canvas.width + 'px';
         overlay.style.height = canvas.height + 'px';
-        // 濾鏡畫布同步尺寸
-        filterCanvas.width = canvas.width;
-        filterCanvas.height = canvas.height;
+        // 濾鏡畫布同步尺寸（考慮 upscale）
+        const targetW = upscaleEnabled ? canvas.width * 2 : canvas.width;
+        const targetH = upscaleEnabled ? canvas.height * 2 : canvas.height;
+        filterCanvas.width = targetW;
+        filterCanvas.height = targetH;
         // 讓 overlay 與 canvas 同位置對齊（置中於 image-area）
         const scale = Math.min(rect.width / canvas.width, rect.height / canvas.height);
         const dispW = canvas.width * scale;
@@ -935,47 +918,61 @@
     // ==================== 濾鏡渲染（僅顯示層，不影響量測管線） ====================
     function renderFilterCanvas() {
       if (!isCaptured || canvas.width === 0 || canvas.height === 0) return;
-      if (filterOpacity <= 0) {
+      if (filterOpacity <= 0 && !upscaleEnabled) {
         fctx.clearRect(0, 0, filterCanvas.width, filterCanvas.height);
         return;
       }
-      filterCanvas.width = canvas.width;
-      filterCanvas.height = canvas.height;
       
-      // 先畫原始影像
-      fctx.drawImage(canvas, 0, 0);
+      // 若啟用軟體插值放大，filterCanvas 需要 2× 尺寸
+      const targetW = upscaleEnabled ? canvas.width * 2 : canvas.width;
+      const targetH = upscaleEnabled ? canvas.height * 2 : canvas.height;
+      filterCanvas.width = targetW;
+      filterCanvas.height = targetH;
       
-      // 套用濾鏡組合
-      let filterStr = '';
-      switch (filterPreset) {
-        case 'enhance':
-          filterStr = `contrast(${filterContrast}) brightness(${filterBrightness})`;
-          if (filterSharpen > 0) filterStr += ` drop-shadow(0 0 ${filterSharpen}px rgba(255,255,255,0.5))`;
-          break;
-        case 'binarize':
-          filterStr = `contrast(3) brightness(${filterBrightness})`;
-          break;
-        case 'invert':
-          filterStr = `invert(1) contrast(${filterContrast}) brightness(${filterBrightness})`;
-          break;
-        case 'emboss':
-          filterStr = `contrast(${filterContrast}) brightness(${filterBrightness}) sepia(1) hue-rotate(180deg) saturate(3)`;
-          break;
-        case 'edge':
-          filterStr = `contrast(${filterContrast}) brightness(${filterBrightness}) saturate(0)`;
-          break;
-        case 'none':
-        default:
-          filterOpacity = 0;
-          fctx.clearRect(0, 0, filterCanvas.width, filterCanvas.height);
-          return;
+      // 先畫原始影像（若啟用放大，用插值繪製到 2× 尺寸）
+      if (upscaleEnabled) {
+        fctx.imageSmoothingEnabled = true;
+        fctx.imageSmoothingQuality = upscaleMode === 'bicubic' ? 'high' : (upscaleMode === 'nearest' ? 'low' : 'medium');
+        fctx.drawImage(canvas, 0, 0, targetW, targetH);
+      } else {
+        fctx.drawImage(canvas, 0, 0);
       }
       
-      fctx.filter = filterStr;
-      fctx.globalAlpha = filterOpacity;
-      fctx.drawImage(canvas, 0, 0);
-      fctx.filter = 'none';
-      fctx.globalAlpha = 1.0;
+      // 套用濾鏡組合
+      if (filterOpacity > 0) {
+        let filterStr = '';
+        switch (filterPreset) {
+          case 'enhance':
+            filterStr = `contrast(${filterContrast}) brightness(${filterBrightness})`;
+            if (filterSharpen > 0) filterStr += ` drop-shadow(0 0 ${filterSharpen}px rgba(255,255,255,0.5))`;
+            break;
+          case 'binarize':
+            filterStr = `contrast(3) brightness(${filterBrightness})`;
+            break;
+          case 'invert':
+            filterStr = `invert(1) contrast(${filterContrast}) brightness(${filterBrightness})`;
+            break;
+          case 'emboss':
+            filterStr = `contrast(${filterContrast}) brightness(${filterBrightness}) sepia(1) hue-rotate(180deg) saturate(3)`;
+            break;
+          case 'edge':
+            filterStr = `contrast(${filterContrast}) brightness(${filterBrightness}) saturate(0)`;
+            break;
+          case 'none':
+          default:
+            filterOpacity = 0;
+            break;
+        }
+        
+        if (filterOpacity > 0) {
+          fctx.filter = filterStr;
+          fctx.globalAlpha = filterOpacity;
+          fctx.drawImage(canvas, upscaleEnabled ? 0 : 0, upscaleEnabled ? 0 : 0, 
+                         upscaleEnabled ? targetW : canvas.width, upscaleEnabled ? targetH : canvas.height);
+          fctx.filter = 'none';
+          fctx.globalAlpha = 1.0;
+        }
+      }
     }
 
     function updateFilterUI() {
@@ -3001,6 +2998,22 @@
       // 全部失敗時回退
       if (hintEl) hintEl.textContent = '全部失敗，回退預設...';
       startCamera(false);
+    });
+    // 軟體插值放大切換
+    document.getElementById('btn-upscale-toggle').addEventListener('click', () => {
+      upscaleEnabled = !upscaleEnabled;
+      const btn = document.getElementById('btn-upscale-toggle');
+      if (upscaleEnabled) {
+        btn.textContent = '軟體插值 2× (開)';
+        btn.style.background = '#5b21b6';
+        updateHint('軟體插值 2× 已啟用：顯示畫面放大 2×（雙線性插值），不增加光學解析度，僅供視覺輔助對齊。');
+      } else {
+        btn.textContent = '軟體插值 2×';
+        btn.style.background = '#7c3aed';
+        updateHint('軟體插值已關閉。');
+      }
+      // 重新渲染濾鏡畫布（會自動調整尺寸）
+      renderFilterCanvas();
     });
 
     // 工具選擇
