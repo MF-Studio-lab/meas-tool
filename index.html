@@ -302,6 +302,17 @@
         <label id="ev-label" style="display:none;">曝光</label>
         <input type="range" id="ev-slider" min="-2" max="2" step="0.1" value="0" style="display:none; width:90px;" />
         <span id="ev-value" style="display:none; font-size:12px; color:#94a3b8;">0</span>
+        <!-- 解析度/格式/幀率選擇 -->
+        <div id="camera-format-row" style="display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:4px; padding-top:4px; border-top:1px solid #334155; width:100%;">
+          <label style="font-size:11px; color:#94a3b8;">解析度</label>
+          <select id="camera-resolution" style="background:#0f172a; border:1px solid #475569; color:#f1f5f9; padding:4px 6px; border-radius:6px; font-size:11px; min-width:140px;"></select>
+          <label style="font-size:11px; color:#94a3b8;">格式</label>
+          <select id="camera-format" style="background:#0f172a; border:1px solid #475569; color:#f1f5f9; padding:4px 6px; border-radius:6px; font-size:11px; min-width:100px;"></select>
+          <label style="font-size:11px; color:#94a3b8;">幀率</label>
+          <select id="camera-framerate" style="background:#0f172a; border:1px solid #475569; color:#f1f5f9; padding:4px 6px; border-radius:6px; font-size:11px; min-width:80px;"></select>
+          <button type="button" id="btn-apply-camera-format" class="secondary" style="padding:4px 8px; font-size:11px;" title="套用並重開鏡頭">套用</button>
+          <span id="camera-format-hint" style="font-size:10px; color:#64748b; flex:1;"></span>
+        </div>
         <span id="cam-capability-hint" style="font-size:11px; color:#64748b;"></span>
       </div>
     </div>
@@ -670,6 +681,96 @@
       if (unsupported.length) parts.push('不支援：' + unsupported.join('、'));
       parts.push('（實際能否操作取決於手機硬體與瀏覽器，iOS 通常幾乎都不開放）');
       hint.textContent = parts.join('　');
+
+      // ==== 解析度/格式/幀率選擇 UI ====
+      populateCameraFormatOptions(track);
+    }
+
+    // 填入裝置支援的解析度/格式/幀率選項
+    function populateCameraFormatOptions(track) {
+      const resSel = document.getElementById('camera-resolution');
+      const fmtSel = document.getElementById('camera-format');
+      const fpsSel = document.getElementById('camera-framerate');
+      const hintEl = document.getElementById('camera-format-hint');
+
+      if (!track || typeof track.getCapabilities !== 'function') {
+        if (hintEl) hintEl.textContent = '此裝置不支援解析度/格式切換';
+        return;
+      }
+
+      const caps = track.getCapabilities();
+      const settings = typeof track.getSettings === 'function' ? track.getSettings() : {};
+
+      // 解析度：從 width/height 能力推導常見組合
+      const commonResolutions = [
+        { w: 640, h: 480 },
+        { w: 800, h: 600 },
+        { w: 1024, h: 768 },
+        { w: 1280, h: 720 },
+        { w: 1280, h: 960 },
+        { w: 1600, h: 1200 },
+        { w: 1920, h: 1080 },
+        { w: 1920, h: 1200 },
+        { w: 2592, h: 1944 }
+      ];
+      const maxW = caps.width?.max || 1920;
+      const maxH = caps.height?.max || 1080;
+      const minW = caps.width?.min || 640;
+      const minH = caps.height?.min || 480;
+
+      resSel.innerHTML = '';
+      commonResolutions.forEach(r => {
+        if (r.w >= minW && r.w <= maxW && r.h >= minH && r.h <= maxH) {
+          const opt = document.createElement('option');
+          opt.value = `${r.w}x${r.h}`;
+          opt.textContent = `${r.w} × ${r.h}`;
+          if (settings.width === r.w && settings.height === r.h) opt.selected = true;
+          resSel.appendChild(opt);
+        }
+      });
+
+      // 格式
+      fmtSel.innerHTML = '';
+      const formatMap = {
+        'yuy2': 'YUY2 (非壓縮)',
+        'mjpeg': 'MJPEG (壓縮)',
+        'h264': 'H.264',
+        'vp8': 'VP8',
+        'vp9': 'VP9'
+      };
+      const supportedFormats = caps.format || [];
+      Object.keys(formatMap).forEach(f => {
+        if (supportedFormats.includes(f) || supportedFormats.length === 0) {
+          const opt = document.createElement('option');
+          opt.value = f;
+          opt.textContent = formatMap[f];
+          if (settings.format === f) opt.selected = true;
+          fmtSel.appendChild(opt);
+        }
+      });
+      if (fmtSel.options.length === 0) {
+        const opt = document.createElement('option');
+        opt.value = 'mjpeg';
+        opt.textContent = 'MJPEG (預設)';
+        fmtSel.appendChild(opt);
+      }
+
+      // 幀率
+      fpsSel.innerHTML = '';
+      const minFps = caps.frameRate?.min || 1;
+      const maxFps = caps.frameRate?.max || 30;
+      for (let fps = minFps; fps <= maxFps; fps++) {
+        const opt = document.createElement('option');
+        opt.value = String(fps);
+        opt.textContent = `${fps} fps`;
+        if (settings.frameRate === fps) opt.selected = true;
+        fpsSel.appendChild(opt);
+      }
+
+      // 目前設定提示
+      if (hintEl) {
+        hintEl.textContent = `目前：${settings.width || '?'}×${settings.height || '?'} @ ${settings.frameRate || '?'}fps ${settings.format ? settings.format.toUpperCase() : ''}`;
+      }
     }
 
     async function applyFocusMode(mode) {
@@ -2799,6 +2900,40 @@
     });
     document.getElementById('ev-slider').addEventListener('input', (e) => {
       applyEv(e.target.value);
+    });
+    // 解析度/格式/幀率套用
+    document.getElementById('btn-apply-camera-format').addEventListener('click', async () => {
+      const res = document.getElementById('camera-resolution').value; // "1280x960"
+      const fmt = document.getElementById('camera-format').value;     // "mjpeg" / "yuy2" ...
+      const fps = parseInt(document.getElementById('camera-framerate').value, 10);
+      const [w, h] = res.split('x').map(Number);
+      if (stream) {
+        stream.getTracks().forEach(t => t.stop());
+        stream = null;
+        videoTrack = null;
+        video.srcObject = null;
+      }
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            width: { exact: w },
+            height: { exact: h },
+            frameRate: { exact: fps },
+            format: fmt,
+            facingMode: { ideal: 'environment' }
+          },
+          audio: false
+        });
+        video.srcObject = stream;
+        videoTrack = stream.getVideoTracks()[0] || null;
+        setupCameraControls(videoTrack);
+        updateHint(`已切換：${w}×${h} @ ${fps}fps ${fmt.toUpperCase()}`);
+      } catch (e) {
+        console.warn('切換格式失敗，嘗試回退', e);
+        alert('切換失敗：' + e.message);
+        // 回退預設
+        startCamera(false);
+      }
     });
 
     // 工具選擇
