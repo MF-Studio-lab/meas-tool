@@ -852,6 +852,9 @@
     }
 
     // ==================== 尺寸與覆蓋層同步 ====================
+    let displayLocked = false;      // 擷取後鎖定顯示尺寸，避免 F12 resize 導致跳動
+    let lockedDispW = 0, lockedDispH = 0, lockedOx = 0, lockedOy = 0;
+
     function resizeOverlay() {
       const area = document.getElementById('image-area');
       const rect = area.getBoundingClientRect();
@@ -866,31 +869,38 @@
         const targetH = upscaleEnabled ? canvas.height * 2 : canvas.height;
         filterCanvas.width = targetW;
         filterCanvas.height = targetH;
-        // 讓 overlay 與 canvas 同位置對齊（置中於 image-area）
-        const scale = Math.min(rect.width / canvas.width, rect.height / canvas.height);
-        const dispW = canvas.width * scale;
-        const dispH = canvas.height * scale;
-        const ox = (rect.width - dispW) / 2;
-        const oy = (rect.height - dispH) / 2;
-        overlay.style.left = ox + 'px';
-        overlay.style.top = oy + 'px';
-        overlay.style.width = dispW + 'px';
-        overlay.style.height = dispH + 'px';
+        
+        // 首次擷取時計算並鎖定顯示幾何，之後不再因 resize 改變
+        if (!displayLocked) {
+          const scale = Math.min(rect.width / canvas.width, rect.height / canvas.height);
+          lockedDispW = canvas.width * scale;
+          lockedDispH = canvas.height * scale;
+          lockedOx = (rect.width - lockedDispW) / 2;
+          lockedOy = (rect.height - lockedDispH) / 2;
+          displayLocked = true;
+        }
+        // 一律使用鎖定的顯示幾何
+        overlay.style.left = lockedOx + 'px';
+        overlay.style.top = lockedOy + 'px';
+        overlay.style.width = lockedDispW + 'px';
+        overlay.style.height = lockedDispH + 'px';
         // 注意：width/height 屬性仍為 canvas 像素座標，style 只負責顯示縮放
-        canvas.style.width = dispW + 'px';
-        canvas.style.height = dispH + 'px';
+        canvas.style.width = lockedDispW + 'px';
+        canvas.style.height = lockedDispH + 'px';
         // 軟體插值 2×：filterCanvas 顯示尺寸也要放大 2×
         if (upscaleEnabled) {
-          filterCanvas.style.width = (dispW * 2) + 'px';
-          filterCanvas.style.height = (dispH * 2) + 'px';
+          filterCanvas.style.width = (lockedDispW * 2) + 'px';
+          filterCanvas.style.height = (lockedDispH * 2) + 'px';
         } else {
-          filterCanvas.style.width = dispW + 'px';
-          filterCanvas.style.height = dispH + 'px';
+          filterCanvas.style.width = lockedDispW + 'px';
+          filterCanvas.style.height = lockedDispH + 'px';
         }
         drawOverlay();
         renderFilterCanvas();
         return;
       }
+      // 未擷取狀態：重置鎖定，跟隨容器即時縮放
+      displayLocked = false;
       const w = Math.floor(rect.width);
       const h = Math.floor(rect.height);
       overlay.width = w;
