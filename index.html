@@ -312,6 +312,7 @@
           <select id="camera-framerate" style="background:#0f172a; border:1px solid #475569; color:#f1f5f9; padding:4px 6px; border-radius:6px; font-size:11px; min-width:80px;"></select>
           <button type="button" id="btn-apply-camera-format" class="secondary" style="padding:4px 8px; font-size:11px;" title="套用並重開鏡頭">套用</button>
           <button type="button" id="btn-debug-caps" class="secondary" style="padding:4px 8px; font-size:11px;" title="列印裝置能力到 Console">除錯能力</button>
+          <button type="button" id="btn-test-hires" class="secondary" style="padding:4px 8px; font-size:11px; background:#dc2626;" title="強制嘗試 MJPEG 1280×960 / 1920×1080">測試高解析度</button>
           <span id="camera-format-hint" style="font-size:10px; color:#64748b; flex:1;"></span>
         </div>
         <span id="cam-capability-hint" style="font-size:11px; color:#64748b;"></span>
@@ -2959,6 +2960,47 @@
       } else {
         console.warn('No videoTrack or getCapabilities not available');
       }
+    });
+    // 測試高解析度：強制嘗試 MJPEG 1280×960 / 1920×1080
+    document.getElementById('btn-test-hires').addEventListener('click', async () => {
+      const hintEl = document.getElementById('camera-format-hint');
+      const testResolutions = [
+        { w: 1280, h: 960, label: '1280×960' },
+        { w: 1920, h: 1080, label: '1920×1080' }
+      ];
+      if (hintEl) hintEl.textContent = '測試中...';
+      
+      for (const res of testResolutions) {
+        if (hintEl) hintEl.textContent = `嘗試 MJPEG ${res.label}...`;
+        try {
+          if (stream) {
+            stream.getTracks().forEach(t => t.stop());
+          }
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              width: { exact: res.w },
+              height: { exact: res.h },
+              format: 'mjpeg',
+              frameRate: { ideal: 30, max: 30 },
+              facingMode: { ideal: 'environment' }
+            },
+            audio: false
+          });
+          video.srcObject = stream;
+          videoTrack = stream.getVideoTracks()[0] || null;
+          const settings = videoTrack.getSettings();
+          setupCameraControls(videoTrack);
+          if (hintEl) hintEl.textContent = `✅ 成功：MJPEG ${res.label} @ ${settings.frameRate}fps`;
+          console.log(`✅ MJPEG ${res.label} 成功:`, settings);
+          return; // 成功就停止
+        } catch (e) {
+          console.warn(`❌ MJPEG ${res.label} 失敗:`, e.message);
+          if (hintEl) hintEl.textContent = `❌ ${res.label} 失敗: ${e.message}`;
+        }
+      }
+      // 全部失敗時回退
+      if (hintEl) hintEl.textContent = '全部失敗，回退預設...';
+      startCamera(false);
     });
 
     // 工具選擇
