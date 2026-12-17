@@ -311,6 +311,7 @@
           <label style="font-size:11px; color:#94a3b8;">幀率</label>
           <select id="camera-framerate" style="background:#0f172a; border:1px solid #475569; color:#f1f5f9; padding:4px 6px; border-radius:6px; font-size:11px; min-width:80px;"></select>
           <button type="button" id="btn-apply-camera-format" class="secondary" style="padding:4px 8px; font-size:11px;" title="套用並重開鏡頭">套用</button>
+          <button type="button" id="btn-debug-caps" class="secondary" style="padding:4px 8px; font-size:11px;" title="列印裝置能力到 Console">除錯能力</button>
           <span id="camera-format-hint" style="font-size:10px; color:#64748b; flex:1;"></span>
         </div>
         <span id="cam-capability-hint" style="font-size:11px; color:#64748b;"></span>
@@ -477,9 +478,9 @@
 
         const constraints = {
           video: {
-            facingMode: { ideal: 'environment' },  // 優先後置鏡頭
-            width: { ideal: 1280 },
-            height: { ideal: 720 }
+            facingMode: { ideal: 'environment' },
+            width: { min: 640, ideal: 1280, max: 2592 },
+            height: { min: 480, ideal: 720, max: 1944 }
           },
           audio: false
         };
@@ -2933,6 +2934,30 @@
         alert('切換失敗：' + e.message);
         // 回退預設
         startCamera(false);
+      }
+    });
+    // 除錯：列印裝置能力
+    document.getElementById('btn-debug-caps').addEventListener('click', () => {
+      if (videoTrack && typeof videoTrack.getCapabilities === 'function') {
+        const caps = videoTrack.getCapabilities();
+        const settings = videoTrack.getSettings();
+        console.group('📷 VideoTrack Capabilities');
+        console.log('Settings:', settings);
+        console.log('Capabilities:', caps);
+        console.log('--- width ---', caps.width);
+        console.log('--- height ---', caps.height);
+        console.log('--- frameRate ---', caps.frameRate);
+        console.log('--- format ---', caps.format);
+        console.log('--- facingMode ---', caps.facingMode);
+        console.log('--- zoom ---', caps.zoom);
+        console.log('--- torch ---', caps.torch);
+        console.log('--- focusMode ---', caps.focusMode);
+        console.log('--- focusDistance ---', caps.focusDistance);
+        console.log('--- iso ---', caps.iso);
+        console.log('--- exposureCompensation ---', caps.exposureCompensation);
+        console.groupEnd();
+      } else {
+        console.warn('No videoTrack or getCapabilities not available');
       }
     });
 
