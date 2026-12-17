@@ -149,6 +149,14 @@
       transform-origin: center center;
       will-change: transform;
     }
+    /* 濾鏡疊層：與 canvas 同尺寸，疊在上面 */
+    #filter-canvas {
+      position: absolute;
+      top: 0; left: 0;
+      pointer-events: none;
+      width: 100%;
+      height: 100%;
+    }
     #view-zoom-bar {
       display: none;
       position: absolute;
@@ -267,6 +275,7 @@
         <div id="image-stage">
           <video id="video" autoplay playsinline muted></video>
           <canvas id="canvas"></canvas>
+          <canvas id="filter-canvas"></canvas>
           <canvas id="overlay-canvas"></canvas>
         </div>
         <!-- 擷取／載入後的數位縮放 -->
@@ -348,14 +357,38 @@
         <span style="font-size:10px; color:#64748b;">或拖曳粉紅準心</span>
       </span>
     </div>
+    <!-- 濾鏡控制列（擷取/載入後顯示） -->
+    <div id="filter-controls-row" style="display:none; align-items:center; gap:8px; flex-wrap:wrap; margin-top:6px; padding-top:6px; border-top:1px solid #334155;">
+      <label style="font-size:12px;">濾鏡疊層</label>
+      <input type="range" id="filter-opacity" min="0" max="1" step="0.05" value="0" style="width:120px; accent-color:#0d9488;" title="0=正常畫面，1=全濾鏡" />
+      <span id="filter-opacity-value" style="font-size:12px; min-width:36px; color:#2dd4bf;">0%</span>
+      <button type="button" id="btn-filter-toggle" class="secondary" style="padding:4px 8px; font-size:11px;" title="切換濾鏡開關 (F)">切換</button>
+      <select id="filter-preset" style="background:#0f172a; border:1px solid #475569; color:#f1f5f9; padding:4px 6px; border-radius:6px; font-size:12px;">
+        <option value="none">無濾鏡</option>
+        <option value="enhance">增強對比 (預設)</option>
+        <option value="binarize">二值化</option>
+        <option value="invert">反轉</option>
+        <option value="emboss">浮雕</option>
+        <option value="edge">邊緣增強</option>
+      </select>
+      <label style="font-size:12px;">亮度</label>
+      <input type="range" id="filter-brightness" min="0.5" max="2.0" step="0.05" value="1.0" style="width:80px;" />
+      <label style="font-size:12px;">對比</label>
+      <input type="range" id="filter-contrast" min="0.5" max="3.0" step="0.05" value="1.2" style="width:80px;" />
+      <label style="font-size:12px;">銳化</label>
+      <input type="range" id="filter-sharpen" min="0" max="2.0" step="0.1" value="0" style="width:80px;" />
+      <span style="font-size:10px; color:#64748b;">滑桿調整濾鏡強度，F鍵快速切換</span>
+    </div>
   </div>
 
   <script>
     // ==================== 全域狀態 ====================
     const video = document.getElementById('video');
     const canvas = document.getElementById('canvas');
+    const filterCanvas = document.getElementById('filter-canvas');
     const overlay = document.getElementById('overlay-canvas');
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const fctx = filterCanvas.getContext('2d', { willReadFrequently: true });
     const octx = overlay.getContext('2d');
 
     let stream = null;
@@ -390,6 +423,13 @@
     let edgeGain = 1.0;             // 邊緣增益：>1 更靈敏，<1 過濾雜訊（提高門檻）
     // 基準雜訊門檻（梯度絕對值）；實際門檻 = BASE_EDGE_THRESHOLD / edgeGain
     const BASE_EDGE_THRESHOLD = 28;
+
+    // ==================== 濾鏡狀態（僅影響顯示，不影響量測管線） ====================
+    let filterPreset = 'enhance';    // 'none' | 'enhance' | 'binarize' | 'invert' | 'emboss' | 'edge'
+    let filterOpacity = 0;           // 0~1，0=正常畫面，1=全濾鏡
+    let filterBrightness = 1.0;
+    let filterContrast = 1.2;
+    let filterSharpen = 0;
 
     // ==================== 初始化鏡頭 ====================
     // preserveCalibration=true：換試件重新擷取，保留校正比例
@@ -737,6 +777,9 @@
         overlay.height = canvas.height;
         overlay.style.width = canvas.width + 'px';
         overlay.style.height = canvas.height + 'px';
+        // 濾鏡畫布同步尺寸
+        filterCanvas.width = canvas.width;
+        filterCanvas.height = canvas.height;
         // 讓 overlay 與 canvas 同位置對齊（置中於 image-area）
         const scale = Math.min(rect.width / canvas.width, rect.height / canvas.height);
         const dispW = canvas.width * scale;
@@ -750,7 +793,10 @@
         // 注意：width/height 屬性仍為 canvas 像素座標，style 只負責顯示縮放
         canvas.style.width = dispW + 'px';
         canvas.style.height = dispH + 'px';
+        filterCanvas.style.width = dispW + 'px';
+        filterCanvas.style.height = dispH + 'px';
         drawOverlay();
+        renderFilterCanvas();
         return;
       }
       const w = Math.floor(rect.width);
@@ -781,6 +827,113 @@
       stage.style.transform = `translate(${viewPanX}px, ${viewPanY}px) scale(${viewZoom})`;
       const label = document.getElementById('view-zoom-label');
       if (label) label.textContent = viewZoom.toFixed(1) + 'x';
+    }
+
+    // ==================== 濾鏡渲染（僅顯示層，不影響量測管線） ====================
+    function renderFilterCanvas() {
+      if (!isCaptured || canvas.width === 0 || canvas.height === 0) return;
+      if (filterOpacity <= 0) {
+        fctx.clearRect(0, 0, filterCanvas.width, filterCanvas.height);
+        return;
+      }
+      filterCanvas.width = canvas.width;
+      filterCanvas.height = canvas.height;
+      
+      // 先畫原始影像
+      fctx.drawImage(canvas, 0, 0);
+      
+      // 套用濾鏡組合
+      let filterStr = '';
+      switch (filterPreset) {
+        case 'enhance':
+          filterStr = `contrast(${filterContrast}) brightness(${filterBrightness})`;
+          if (filterSharpen > 0) filterStr += ` drop-shadow(0 0 ${filterSharpen}px rgba(255,255,255,0.5))`;
+          break;
+        case 'binarize':
+          filterStr = `contrast(3) brightness(${filterBrightness})`;
+          break;
+        case 'invert':
+          filterStr = `invert(1) contrast(${filterContrast}) brightness(${filterBrightness})`;
+          break;
+        case 'emboss':
+          filterStr = `contrast(${filterContrast}) brightness(${filterBrightness}) sepia(1) hue-rotate(180deg) saturate(3)`;
+          break;
+        case 'edge':
+          filterStr = `contrast(${filterContrast}) brightness(${filterBrightness}) saturate(0)`;
+          break;
+        case 'none':
+        default:
+          filterOpacity = 0;
+          fctx.clearRect(0, 0, filterCanvas.width, filterCanvas.height);
+          return;
+      }
+      
+      fctx.filter = filterStr;
+      fctx.globalAlpha = filterOpacity;
+      fctx.drawImage(canvas, 0, 0);
+      fctx.filter = 'none';
+      fctx.globalAlpha = 1.0;
+    }
+
+    function updateFilterUI() {
+      const opacitySlider = document.getElementById('filter-opacity');
+      const opacityValue = document.getElementById('filter-opacity-value');
+      const presetSelect = document.getElementById('filter-preset');
+      const brightnessSlider = document.getElementById('filter-brightness');
+      const contrastSlider = document.getElementById('filter-contrast');
+      const sharpenSlider = document.getElementById('filter-sharpen');
+      
+      if (opacitySlider) opacitySlider.value = filterOpacity;
+      if (opacityValue) opacityValue.textContent = Math.round(filterOpacity * 100) + '%';
+      if (presetSelect) presetSelect.value = filterPreset;
+      if (brightnessSlider) brightnessSlider.value = filterBrightness;
+      if (contrastSlider) contrastSlider.value = filterContrast;
+      if (sharpenSlider) sharpenSlider.value = filterSharpen;
+    }
+
+    function showFilterControls(show) {
+      const row = document.getElementById('filter-controls-row');
+      if (row) row.style.display = show ? 'flex' : 'none';
+      if (show) updateFilterUI();
+    }
+
+    function applyFilterPreset(preset) {
+      filterPreset = preset;
+      // 預設參數
+      switch (preset) {
+        case 'enhance':
+          filterBrightness = 1.0; filterContrast = 1.2; filterSharpen = 0.5;
+          break;
+        case 'binarize':
+          filterBrightness = 1.0; filterContrast = 3.0; filterSharpen = 0;
+          break;
+        case 'invert':
+          filterBrightness = 1.0; filterContrast = 1.2; filterSharpen = 0;
+          break;
+        case 'emboss':
+          filterBrightness = 1.0; filterContrast = 1.5; filterSharpen = 0;
+          break;
+        case 'edge':
+          filterBrightness = 1.0; filterContrast = 2.0; filterSharpen = 0;
+          break;
+        case 'none':
+          filterOpacity = 0;
+          break;
+      }
+      if (preset !== 'none' && filterOpacity === 0) filterOpacity = 0.6;
+      updateFilterUI();
+      renderFilterCanvas();
+    }
+
+    function toggleFilter() {
+      if (filterOpacity > 0) {
+        filterOpacity = 0;
+      } else {
+        filterOpacity = 0.6;
+        if (filterPreset === 'none') filterPreset = 'enhance';
+      }
+      updateFilterUI();
+      renderFilterCanvas();
     }
     function setViewZoom(z, focusClientX, focusClientY) {
       const prev = viewZoom;
@@ -855,7 +1008,12 @@
         }
         void document.body.offsetHeight;
         resizeOverlay();
-        requestAnimationFrame(() => { resizeOverlay(); drawOverlay(); });
+        requestAnimationFrame(() => {
+          resizeOverlay();
+          drawOverlay();
+          // 預設套用增強濾鏡
+          applyFilterPreset('enhance');
+        });
       };
       img.onerror = () => {
         URL.revokeObjectURL(url);
@@ -1164,6 +1322,7 @@
       canvas.style.display = 'block';
       isCaptured = true;
       showViewZoomBar(true);
+      showFilterControls(true);
       resetViewTransform();
       measurePoints = [];
       liveEnd = null;
@@ -1184,6 +1343,8 @@
       requestAnimationFrame(() => {
         resizeOverlay();
         drawOverlay();
+        // 預設套用增強濾鏡
+        applyFilterPreset('enhance');
       });
     }
 
@@ -2717,6 +2878,38 @@
       document.getElementById(id).addEventListener('keydown', (e) => {
         if (e.key === 'Enter') { e.preventDefault(); applyLineFromInputs(); }
       });
+    });
+
+    // ==================== 濾鏡控制事件 ====================
+    document.getElementById('filter-opacity').addEventListener('input', (e) => {
+      filterOpacity = parseFloat(e.target.value) || 0;
+      document.getElementById('filter-opacity-value').textContent = Math.round(filterOpacity * 100) + '%';
+      renderFilterCanvas();
+    });
+    document.getElementById('filter-preset').addEventListener('change', (e) => {
+      applyFilterPreset(e.target.value);
+    });
+    document.getElementById('btn-filter-toggle').addEventListener('click', toggleFilter);
+    document.getElementById('filter-brightness').addEventListener('input', (e) => {
+      filterBrightness = parseFloat(e.target.value) || 1.0;
+      renderFilterCanvas();
+    });
+    document.getElementById('filter-contrast').addEventListener('input', (e) => {
+      filterContrast = parseFloat(e.target.value) || 1.0;
+      renderFilterCanvas();
+    });
+    document.getElementById('filter-sharpen').addEventListener('input', (e) => {
+      filterSharpen = parseFloat(e.target.value) || 0;
+      renderFilterCanvas();
+    });
+    // F 鍵切換濾鏡
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'f' || e.key === 'F') {
+        if (!e.target.matches('input, select, textarea')) {
+          e.preventDefault();
+          toggleFilter();
+        }
+      }
     });
 
     function updateHint(msg) {
