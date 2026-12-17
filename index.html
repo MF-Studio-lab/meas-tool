@@ -879,8 +879,14 @@
         // 注意：width/height 屬性仍為 canvas 像素座標，style 只負責顯示縮放
         canvas.style.width = dispW + 'px';
         canvas.style.height = dispH + 'px';
-        filterCanvas.style.width = dispW + 'px';
-        filterCanvas.style.height = dispH + 'px';
+        // 軟體插值 2×：filterCanvas 顯示尺寸也要放大 2×
+        if (upscaleEnabled) {
+          filterCanvas.style.width = (dispW * 2) + 'px';
+          filterCanvas.style.height = (dispH * 2) + 'px';
+        } else {
+          filterCanvas.style.width = dispW + 'px';
+          filterCanvas.style.height = dispH + 'px';
+        }
         drawOverlay();
         renderFilterCanvas();
         return;
