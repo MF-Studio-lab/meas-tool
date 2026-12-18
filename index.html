@@ -1265,7 +1265,12 @@
         const deviceId = el.cameraSelect.value;
         try {
           const stream = await navigator.mediaDevices.getUserMedia({
-            video: { width: { ideal: w }, height: { ideal: h }, ...(deviceId ? { deviceId: { exact: deviceId } } : {}) },
+            video: { 
+              facingMode: { ideal: 'environment' },
+              width: { ideal: w }, 
+              height: { ideal: h }, 
+              ...(deviceId ? { deviceId: { exact: deviceId } } : {}) 
+            },
             audio: false
           });
           state.stream = stream;
