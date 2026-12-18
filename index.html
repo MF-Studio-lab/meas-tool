@@ -493,13 +493,17 @@
             <button id="startLineCalBtn" class="bg-teal-700/80 hover:bg-teal-600 text-white text-xs font-medium py-1.5 px-2 rounded-lg transition">
               單線校正
             </button>
-            <button id="openCalManagerBtn" class="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium py-1.5 px-2 rounded-lg transition">
-              校正清單管理
+            <button id="startCircle3pCalBtn" class="bg-cyan-700/80 hover:bg-cyan-600 text-white text-xs font-medium py-1.5 px-2 rounded-lg transition">
+              三點圓校正
             </button>
           </div>
 
           <button id="startDualCalBtn" class="w-full bg-indigo-600/80 hover:bg-indigo-500 text-white text-xs font-medium py-1.5 px-2 rounded-lg transition flex items-center justify-center gap-1.5">
             兩軸網格誤差校正 (X/Y)
+          </button>
+
+          <button id="openCalManagerBtn" class="w-full bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium py-1.5 px-2 rounded-lg transition">
+            校正清單管理
           </button>
 
           <div class="pt-2 border-t border-slate-800 space-y-2">
@@ -648,6 +652,29 @@
       <div class="flex justify-end gap-2 pt-1">
         <button id="lineCalCancel" class="px-3 py-1.5 text-xs rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300">取消</button>
         <button id="lineCalSave" class="px-3 py-1.5 text-xs rounded-lg bg-teal-600 hover:bg-teal-500 text-white font-semibold">套用並儲存</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="circle3pCalModal" class="hidden fixed inset-0 z-50 modal-backdrop flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-xl w-full max-w-sm p-5 shadow-2xl space-y-4">
+      <h3 class="text-sm font-bold text-slate-100">儲存三點圓校正</h3>
+      <div class="text-xs text-slate-400 font-mono bg-slate-950 p-2.5 rounded-lg border border-slate-800">
+        量測像素直徑：<span id="circle3pCalPx" class="text-cyan-400 font-semibold">0.00</span> px
+      </div>
+      <div class="space-y-2.5 text-xs">
+        <div>
+          <label class="block text-slate-400 mb-1">校正名稱</label>
+          <input id="circle3pCalName" type="text" placeholder="例如：三點圓校正_1280x960" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 focus:outline-none focus:border-cyan-500" />
+        </div>
+        <div>
+          <label class="block text-slate-400 mb-1">測微尺圓形實際直徑 (mm)</label>
+          <input id="circle3pCalMm" type="number" step="0.001" min="0.001" value="1.000" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 font-mono focus:outline-none focus:border-cyan-500" />
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-1">
+        <button id="circle3pCalCancel" class="px-3 py-1.5 text-xs rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300">取消</button>
+        <button id="circle3pCalSave" class="px-3 py-1.5 text-xs rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-semibold">套用並儲存</button>
       </div>
     </div>
   </div>
@@ -806,6 +833,7 @@
           date: new Date().toLocaleDateString('zh-TW')
         },
         pendingCalLinePx: 0,
+        pendingCalCircle3pPx: 0,
         pendingDualX: 0,
         pendingDualY: 0,
 
@@ -863,6 +891,7 @@
         calActiveErr: document.getElementById('calActiveErr'),
         calResWarning: document.getElementById('calResWarning'),
         startLineCalBtn: document.getElementById('startLineCalBtn'),
+        startCircle3pCalBtn: document.getElementById('startCircle3pCalBtn'),
         startDualCalBtn: document.getElementById('startDualCalBtn'),
         openCalManagerBtn: document.getElementById('openCalManagerBtn'),
         chkGrid: document.getElementById('chkGrid'),
@@ -935,6 +964,19 @@
         if (m1 === 0 || m2 === 0) return 0;
         const cos = Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y) / (m1 * m2)));
         return (Math.acos(cos) * 180) / Math.PI;
+      }
+
+      /**
+       * Constrain target point to horizontal or vertical axis relative to origin
+       * when holding Shift key (orthogonal lock).
+       */
+      function constrainOrtho(origin, target) {
+        if (!origin) return target;
+        const dx = Math.abs(target.x - origin.x);
+        const dy = Math.abs(target.y - origin.y);
+        return dx >= dy
+          ? { x: target.x, y: origin.y }
+          : { x: origin.x, y: target.y };
       }
 
       /**
@@ -1223,12 +1265,7 @@
         const deviceId = el.cameraSelect.value;
         try {
           const stream = await navigator.mediaDevices.getUserMedia({
-            video: { 
-              facingMode: { ideal: 'environment' },
-              width: { ideal: w }, 
-              height: { ideal: h }, 
-              ...(deviceId ? { deviceId: { exact: deviceId } } : {}) 
-            },
+            video: { width: { ideal: w }, height: { ideal: h }, ...(deviceId ? { deviceId: { exact: deviceId } } : {}) },
             audio: false
           });
           state.stream = stream;
@@ -1501,15 +1538,16 @@
         if (state.tool === 'angle' && state.anglePoints.length > 0) {
           renderItem({ type: 'angle', pts: [...state.anglePoints, state.cursorImgPos], color: '#38bdf8' }, true);
         }
-        if (state.tool === 'circle3p' && state.circle3pPoints.length > 0) {
+        if ((state.tool === 'circle3p' || state.tool === 'calCircle3p') && state.circle3pPoints.length > 0) {
           const previewPts = state.circle3pPoints.length === 2
             ? [...state.circle3pPoints, state.cursorImgPos]
             : [...state.circle3pPoints];
-          renderItem({ type: 'circle3p', pts: previewPts, color: '#38bdf8' }, true);
+          const previewColor = state.tool === 'calCircle3p' ? '#a78bfa' : '#38bdf8';
+          renderItem({ type: 'circle3p', pts: previewPts, color: previewColor }, true);
         }
 
         // 4. Live Edge Snap Crosshair Marker
-        if (state.edgeSnap && state.lastSnapMarker && ['line', 'circle', 'circle3p', 'calLine', 'calDualX', 'calDualY'].includes(state.tool)) {
+        if (state.edgeSnap && state.lastSnapMarker && ['line', 'circle', 'circle3p', 'calLine', 'calCircle3p', 'calDualX', 'calDualY'].includes(state.tool)) {
           const sp = toScreen(state.lastSnapMarker);
           targetCtx.save();
           targetCtx.strokeStyle = '#e879f9';
@@ -1591,6 +1629,7 @@
           angle: '角度',
           text: '文字',
           calLine: '單線校正',
+          calCircle3p: '三點圓校正',
           calDualX: '兩軸校正 (X軸)',
           calDualY: '兩軸校正 (Y軸)'
         };
@@ -1599,6 +1638,9 @@
 
         if (tool === 'calLine') {
           el.modeBannerText.textContent = '請在畫面上拖曳繪製「已知實際長度」的校正線段';
+          el.modeBanner.classList.remove('hidden');
+        } else if (tool === 'calCircle3p') {
+          el.modeBannerText.textContent = '三點圓校正：請在測微尺圓周上依序點擊 3 個點';
           el.modeBanner.classList.remove('hidden');
         } else if (tool === 'calDualX') {
           el.modeBannerText.textContent = '兩軸校正 (1/2)：請水平拖曳量測 X 軸標準長度';
@@ -1673,31 +1715,11 @@
           return;
         }
 
-        if (state.edgeSnap && ['line', 'circle', 'circle3p', 'calLine', 'calDualX', 'calDualY'].includes(state.tool)) {
+        if (state.edgeSnap && ['line', 'circle', 'circle3p', 'calLine', 'calCircle3p', 'calDualX', 'calDualY'].includes(state.tool)) {
           const snapped = findStrongestEdgeNear(imgPos);
           if (snapped) imgPos = { x: snapped.x, y: snapped.y };
         }
-
-        if (state.tool === 'text') {
-          state.pendingTextPos = imgPos;
-          document.getElementById('textInput').value = '';
-          document.getElementById('textModal').classList.remove('hidden');
-          setTimeout(() => document.getElementById('textInput').focus(), 50);
-          return;
-        }
-
-        if (state.tool === 'angle') {
-          state.anglePoints.push(imgPos);
-          if (state.anglePoints.length === 3) {
-            state.annotations.push({ type: 'angle', pts: [...state.anglePoints], color: '#2dd4bf' });
-            state.anglePoints = [];
-            updateUndoBtn();
-            renderMeasurementList();
-          }
-          return;
-        }
-
-        if (state.tool === 'circle3p') {
+        if (state.tool === 'circle3p' || state.tool === 'calCircle3p') {
           if (state.circle3pPoints.length < 2) {
             state.circle3pPoints.push(imgPos);
             showToast(`已選取第 ${state.circle3pPoints.length} 點，請點選圓周上下一點`);
@@ -1707,9 +1729,32 @@
               showToast('三點共線無法成圓，請重新選取第 3 點');
               return;
             }
-            state.circle3pPoints.push(imgPos);
-            state.annotations.push({ type: 'circle3p', pts: [...state.circle3pPoints], color: '#2dd4bf' });
-            state.circle3pPoints = [];
+            if (state.tool === 'calCircle3p') {
+              const diameterPx = circ.r * 2;
+              state.pendingCalCircle3pPx = diameterPx;
+              document.getElementById('circle3pCalPx').textContent = diameterPx.toFixed(2);
+              document.getElementById('circle3pCalName').value = `三點圓校正_${state.resolution}`;
+              document.getElementById('circle3pCalModal').classList.remove('hidden');
+              setTool('select');
+            } else {
+              state.circle3pPoints.push(imgPos);
+              state.annotations.push({ type: 'circle3p', pts: [...state.circle3pPoints], color: '#2dd4bf' });
+              state.circle3pPoints = [];
+              updateUndoBtn();
+              renderMeasurementList();
+            }
+          }
+          return;
+        }
+
+        if (state.tool === 'angle') {
+          if (e.shiftKey && state.anglePoints.length > 0) {
+            imgPos = constrainOrtho(state.anglePoints[state.anglePoints.length - 1], imgPos);
+          }
+          state.anglePoints.push(imgPos);
+          if (state.anglePoints.length === 3) {
+            state.annotations.push({ type: 'angle', pts: [...state.anglePoints], color: '#2dd4bf' });
+            state.anglePoints = [];
             updateUndoBtn();
             renderMeasurementList();
           }
@@ -1738,7 +1783,7 @@
         }
 
         // Update live edge snap indicator
-        if (state.edgeSnap && ['line', 'circle', 'circle3p', 'calLine', 'calDualX', 'calDualY'].includes(state.tool)) {
+        if (state.edgeSnap && ['line', 'circle', 'circle3p', 'calLine', 'calCircle3p', 'calDualX', 'calDualY'].includes(state.tool)) {
           const snapped = findStrongestEdgeNear(imgPos);
           state.lastSnapMarker = snapped;
           if (snapped) imgPos = { x: snapped.x, y: snapped.y };
@@ -1749,7 +1794,13 @@
         state.cursorImgPos = imgPos;
 
         if (state.draft) {
+          if (e.shiftKey && ['line', 'circle', 'calLine', 'calDualX', 'calDualY'].includes(state.draft.type)) {
+            imgPos = constrainOrtho(state.draft.p1, imgPos);
+            state.cursorImgPos = imgPos;
+          }
           state.draft.p2 = imgPos;
+        } else if (state.tool === 'angle' && state.anglePoints.length > 0 && e.shiftKey) {
+          state.cursorImgPos = constrainOrtho(state.anglePoints[state.anglePoints.length - 1], imgPos);
         }
       });
 
@@ -1889,6 +1940,10 @@
         if (!state.isStreaming && !state.loadedImage) return showToast('請先開啟影像或上傳圖片');
         setTool('calLine');
       });
+      el.startCircle3pCalBtn.addEventListener('click', () => {
+        if (!state.isStreaming && !state.loadedImage) return showToast('請先開啟影像或上傳圖片');
+        setTool('calCircle3p');
+      });
       el.startDualCalBtn.addEventListener('click', () => {
         if (!state.isStreaming && !state.loadedImage) return showToast('請先開啟影像或上傳圖片');
         setTool('calDualX');
@@ -1904,6 +1959,18 @@
         saveCalibrationsToStorage(); updateCalUI();
         document.getElementById('lineCalModal').classList.add('hidden');
         showToast(`已套用校正：${pxPerMm.toFixed(2)} px/mm`);
+      });
+      document.getElementById('circle3pCalCancel').addEventListener('click', () => document.getElementById('circle3pCalModal').classList.add('hidden'));
+      document.getElementById('circle3pCalSave').addEventListener('click', () => {
+        const name = document.getElementById('circle3pCalName').value.trim() || `三點圓校正_${state.resolution}`;
+        const mm = parseFloat(document.getElementById('circle3pCalMm').value);
+        if (!mm || mm <= 0) return showToast('請輸入大於 0 的實際直徑');
+        const pxPerMm = state.pendingCalCircle3pPx / mm;
+        const entry = { id: 'cal_' + Date.now(), name, pxPerMmX: pxPerMm, pxPerMmY: pxPerMm, errorPct: 0, resolution: state.resolution, date: new Date().toLocaleDateString('zh-TW') };
+        state.calibrations.unshift(entry); state.activeCal = entry;
+        saveCalibrationsToStorage(); updateCalUI();
+        document.getElementById('circle3pCalModal').classList.add('hidden');
+        showToast(`已套用三點圓校正：${pxPerMm.toFixed(2)} px/mm`);
       });
 
       function updateDualPreview() {
