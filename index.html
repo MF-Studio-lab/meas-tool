@@ -502,6 +502,21 @@
             兩軸網格誤差校正 (X/Y)
           </button>
 
+          <button id="startMatrixCalBtn" class="w-full bg-fuchsia-600/80 hover:bg-fuchsia-500 text-white text-xs font-medium py-1.5 px-2 rounded-lg transition flex items-center justify-center gap-1.5 shadow">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <circle cx="6" cy="6" r="1.8" fill="currentColor" />
+              <circle cx="12" cy="6" r="1.8" fill="currentColor" />
+              <circle cx="18" cy="6" r="1.8" fill="currentColor" />
+              <circle cx="6" cy="12" r="1.8" fill="currentColor" />
+              <circle cx="12" cy="12" r="1.8" fill="currentColor" />
+              <circle cx="18" cy="12" r="1.8" fill="currentColor" />
+              <circle cx="6" cy="18" r="1.8" fill="currentColor" />
+              <circle cx="12" cy="18" r="1.8" fill="currentColor" />
+              <circle cx="18" cy="18" r="1.8" fill="currentColor" />
+            </svg>
+            矩陣圖自動校正 (圓點/方塊)
+          </button>
+
           <button id="openCalManagerBtn" class="w-full bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium py-1.5 px-2 rounded-lg transition">
             校正清單管理
           </button>
@@ -718,6 +733,74 @@
     </div>
   </div>
 
+  <!-- 矩陣圖自動校正 Modal -->
+  <div id="matrixCalModal" class="hidden fixed inset-0 z-50 modal-backdrop flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-fuchsia-500/40 rounded-xl w-full max-w-md p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-bold text-slate-100 flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-fuchsia-400"></span>
+          矩陣圖自動校正結果
+        </h3>
+        <button id="matrixCalCloseX" class="text-slate-400 hover:text-white text-lg leading-none">&times;</button>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2.5 text-xs font-mono">
+        <div class="bg-slate-950 border border-slate-800 rounded-lg p-2.5">
+          <div class="text-slate-400 font-sans mb-1">辨識到的中心點</div>
+          <div class="text-fuchsia-400 font-semibold text-sm"><span id="matrixDetectedCount">0</span> 個</div>
+        </div>
+        <div class="bg-slate-950 border border-slate-800 rounded-lg p-2.5">
+          <div class="text-slate-400 font-sans mb-1">排列估算 (列 × 欄)</div>
+          <div class="text-cyan-400 font-semibold text-sm"><span id="matrixGridShape">-</span></div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3 text-xs">
+        <div>
+          <label class="block text-slate-400 mb-1">校正片極性</label>
+          <select id="matrixPolarity" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-100">
+            <option value="dark" selected>白底黑點 / 黑方塊</option>
+            <option value="light">黑底白點 / 白方塊</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-slate-400 mb-1">實際 DIV 間距 (mm)</label>
+          <input id="matrixDivMm" type="number" step="0.001" min="0.001" value="0.500" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono text-slate-100 focus:outline-none focus:border-fuchsia-500" />
+        </div>
+      </div>
+
+      <div>
+        <div class="flex justify-between text-[11px] mb-1">
+          <span class="text-slate-400">二值化辨識敏感度 (重新計算質心)</span>
+          <span id="matrixThreshLabel" class="font-mono text-fuchsia-400">自動</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <input id="matrixThreshSlider" type="range" min="20" max="235" value="128" class="flex-1" />
+          <button id="matrixRedetectBtn" class="px-2 py-1 text-[11px] rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200">重算</button>
+        </div>
+      </div>
+
+      <div>
+        <label class="block text-xs text-slate-400 mb-1">校正名稱</label>
+        <input id="matrixCalName" type="text" placeholder="例如：矩陣校正_1280x960" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-fuchsia-500" />
+      </div>
+
+      <div class="text-xs font-mono bg-slate-950 border border-slate-800 rounded-lg p-2.5 space-y-1 text-slate-300">
+        <div>X 軸平均間距: <span id="matrixPxStepX" class="text-teal-400">-</span> px/DIV</div>
+        <div>Y 軸平均間距: <span id="matrixPxStepY" class="text-sky-400">-</span> px/DIV</div>
+        <div>換算比例 (X / Y): <span id="matrixScalePreview" class="text-fuchsia-300">-</span> px/mm</div>
+        <div>兩軸誤差: <span id="matrixErrPreview" class="text-emerald-400">-</span></div>
+        <div class="pt-1 border-t border-slate-800/80 text-fuchsia-300">畸變模型: <span id="matrixPolyStatus" class="text-slate-200">-</span></div>
+        <div>擬合殘差 (RMS / 最大): <span id="matrixRmsPreview" class="text-emerald-400">-</span></div>
+      </div>
+
+      <div class="flex justify-end gap-2">
+        <button id="matrixCalCancel" class="px-3 py-1.5 text-xs rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300">取消</button>
+        <button id="matrixCalSave" class="px-3 py-1.5 text-xs rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 text-white font-semibold">套用並儲存</button>
+      </div>
+    </div>
+  </div>
+
   <div id="calManagerModal" class="hidden fixed inset-0 z-50 modal-backdrop flex items-center justify-center p-4">
     <div class="bg-slate-900 border border-slate-700 rounded-xl w-full max-w-2xl p-5 shadow-2xl space-y-4">
       <div class="flex items-center justify-between">
@@ -836,6 +919,15 @@
         pendingCalCircle3pPx: 0,
         pendingDualX: 0,
         pendingDualY: 0,
+        pendingMatrixROI: null,
+        matrixPoints: [],
+        matrixStepX: 0,
+        matrixStepY: 0,
+        matrixRows: 0,
+        matrixCols: 0,
+        matrixPolyModel: null,
+        matrixRmsMm: 0,
+        matrixMaxErrMm: 0,
 
         annotations: [],
         draft: null,
@@ -893,6 +985,7 @@
         startLineCalBtn: document.getElementById('startLineCalBtn'),
         startCircle3pCalBtn: document.getElementById('startCircle3pCalBtn'),
         startDualCalBtn: document.getElementById('startDualCalBtn'),
+        startMatrixCalBtn: document.getElementById('startMatrixCalBtn'),
         openCalManagerBtn: document.getElementById('openCalManagerBtn'),
         chkGrid: document.getElementById('chkGrid'),
         gridColor: document.getElementById('gridColor'),
@@ -951,10 +1044,33 @@
         return `${mm2.toFixed(4)} mm²`;
       }
 
+      /**
+       * Convert image pixel coordinates to calibrated world coordinates (mm).
+       * If a 2nd-order polynomial distortion model is active, applies full
+       * nonlinear spatial correction to eliminate lens distortion & tilt.
+       */
+      function pixelToWorldMm(pt) {
+        const m = state.activeCal.polyModel;
+        if (m && m.coeffX && m.coeffY) {
+          const u = (pt.x - m.cx) / m.s;
+          const v = (pt.y - m.cy) / m.s;
+          const u2 = u * u, uv = u * v, v2 = v * v;
+          const cx = m.coeffX, cy = m.coeffY;
+          return {
+            x: cx[0] + cx[1] * u + cx[2] * v + cx[3] * u2 + cx[4] * uv + cx[5] * v2,
+            y: cy[0] + cy[1] * u + cy[2] * v + cy[3] * u2 + cy[4] * uv + cy[5] * v2
+          };
+        }
+        return {
+          x: pt.x / state.activeCal.pxPerMmX,
+          y: pt.y / state.activeCal.pxPerMmY
+        };
+      }
+
       function pxDistMm(p1, p2) {
-        const dx = (p2.x - p1.x) / state.activeCal.pxPerMmX;
-        const dy = (p2.y - p1.y) / state.activeCal.pxPerMmY;
-        return Math.hypot(dx, dy);
+        const w1 = pixelToWorldMm(p1);
+        const w2 = pixelToWorldMm(p2);
+        return Math.hypot(w2.x - w1.x, w2.y - w1.y);
       }
 
       function calcAngleDeg(a, b, c) {
@@ -1199,6 +1315,229 @@
       }
 
       // ============================================================
+      // 矩陣圖自動校正核心 (連通區域質心偵測 + 行列間距統計)
+      // ============================================================
+      function detectMatrixCenters(roi, polarity = 'dark', customThresh = null) {
+        const sw = state.sourceWidth, sh = state.sourceHeight;
+        const rx = Math.max(0, Math.floor(Math.min(roi.p1.x, roi.p2.x)));
+        const ry = Math.max(0, Math.floor(Math.min(roi.p1.y, roi.p2.y)));
+        const rw = Math.min(sw - rx, Math.floor(Math.abs(roi.p2.x - roi.p1.x)));
+        const rh = Math.min(sh - ry, Math.floor(Math.abs(roi.p2.y - roi.p1.y)));
+        if (rw < 16 || rh < 16) return { points: [], stepX: 0, stepY: 0, rows: 0, cols: 0 };
+
+        const imgData = offCtx.getImageData(rx, ry, rw, rh);
+        const d = imgData.data;
+        const len = rw * rh;
+        const gray = new Uint8Array(len);
+        let sum = 0;
+        for (let i = 0; i < len; i++) {
+          const j = i * 4;
+          const v = (0.299 * d[j] + 0.587 * d[j + 1] + 0.114 * d[j + 2]) | 0;
+          gray[i] = v;
+          sum += v;
+        }
+        const thresh = customThresh !== null ? customThresh : Math.round(sum / len);
+        const bin = new Uint8Array(len);
+        for (let i = 0; i < len; i++) {
+          bin[i] = polarity === 'dark' ? (gray[i] < thresh ? 1 : 0) : (gray[i] > thresh ? 1 : 0);
+        }
+
+        // Connected components BFS to extract dot/square centroids
+        const visited = new Uint8Array(len);
+        const blobs = [];
+        const minArea = Math.max(12, Math.floor(len * 0.0002));
+        const maxArea = Math.floor(len * 0.25);
+
+        for (let y = 1; y < rh - 1; y++) {
+          for (let x = 1; x < rw - 1; x++) {
+            const idx = y * rw + x;
+            if (!bin[idx] || visited[idx]) continue;
+            const q = [idx];
+            visited[idx] = 1;
+            let area = 0, sx = 0, sy = 0;
+            let minX = x, maxX = x, minY = y, maxY = y;
+            let head = 0;
+            while (head < q.length) {
+              const cur = q[head++];
+              const cy = (cur / rw) | 0;
+              const cx = cur - cy * rw;
+              area++;
+              sx += cx;
+              sy += cy;
+              if (cx < minX) minX = cx;
+              if (cx > maxX) maxX = cx;
+              if (cy < minY) minY = cy;
+              if (cy > maxY) maxY = cy;
+              const neighbors = [cur - 1, cur + 1, cur - rw, cur + rw];
+              for (let k = 0; k < 4; k++) {
+                const n = neighbors[k];
+                if (n >= 0 && n < len && bin[n] && !visited[n]) {
+                  visited[n] = 1;
+                  q.push(n);
+                }
+              }
+            }
+            // Reject noise specks, borders, or overly elongated artifacts
+            const bw = maxX - minX + 1, bh = maxY - minY + 1;
+            const aspect = Math.max(bw / bh, bh / bw);
+            if (area >= minArea && area <= maxArea && aspect < 2.2) {
+              blobs.push({ x: rx + sx / area, y: ry + sy / area, area });
+            }
+          }
+        }
+
+        if (blobs.length < 4) {
+          return { points: blobs, stepX: 0, stepY: 0, rows: 0, cols: 0, thresh };
+        }
+
+        // Compute median nearest-neighbor distances along X and Y axes
+        const dxList = [], dyList = [];
+        for (let i = 0; i < blobs.length; i++) {
+          let bestDx = Infinity, bestDy = Infinity;
+          for (let j = 0; j < blobs.length; j++) {
+            if (i === j) continue;
+            const dx = Math.abs(blobs[j].x - blobs[i].x);
+            const dy = Math.abs(blobs[j].y - blobs[i].y);
+            if (dx > dy * 1.5 && dx > 4 && dx < bestDx) bestDx = dx;
+            if (dy > dx * 1.5 && dy > 4 && dy < bestDy) bestDy = dy;
+          }
+          if (bestDx < Infinity) dxList.push(bestDx);
+          if (bestDy < Infinity) dyList.push(bestDy);
+        }
+
+        const median = (arr) => {
+          if (!arr.length) return 0;
+          const s = [...arr].sort((a, b) => a - b);
+          return s[Math.floor(s.length / 2)];
+        };
+
+        const stepX = median(dxList);
+        const stepY = median(dyList);
+
+        // Estimate rows and columns by clustering Y / X coordinates
+        const countClusters = (vals, gap) => {
+          if (!vals.length || gap <= 0) return 0;
+          const s = [...vals].sort((a, b) => a - b);
+          let count = 1;
+          for (let i = 1; i < s.length; i++) {
+            if (s[i] - s[i - 1] > gap * 0.55) count++;
+          }
+          return count;
+        };
+        const rows = countClusters(blobs.map(b => b.y), stepY || stepX);
+        const cols = countClusters(blobs.map(b => b.x), stepX || stepY);
+
+        return { points: blobs, stepX, stepY, rows, cols, thresh };
+      }
+
+      /**
+       * Solve linear system A * x = b using Gaussian elimination with partial pivoting.
+       */
+      function solveLinearSystem(A, b) {
+        const n = b.length;
+        const M = A.map((row, i) => [...row, b[i]]);
+        for (let i = 0; i < n; i++) {
+          let maxRow = i;
+          for (let k = i + 1; k < n; k++) {
+            if (Math.abs(M[k][i]) > Math.abs(M[maxRow][i])) maxRow = k;
+          }
+          if (Math.abs(M[maxRow][i]) < 1e-12) return null;
+          [M[i], M[maxRow]] = [M[maxRow], M[i]];
+          const pivot = M[i][i];
+          for (let j = i; j <= n; j++) M[i][j] /= pivot;
+          for (let k = 0; k < n; k++) {
+            if (k === i) continue;
+            const factor = M[k][i];
+            for (let j = i; j <= n; j++) M[k][j] -= factor * M[i][j];
+          }
+        }
+        return M.map(row => row[n]);
+      }
+
+      /**
+       * Cluster detected dot/square centers into grid (row, col) indices and fit a
+       * 2nd-order polynomial spatial mapping (pixel -> world mm) via least squares.
+       */
+      function fitMatrixPolynomial(points, divMm, stepX, stepY) {
+        if (!points || points.length < 6 || stepX <= 0 || stepY <= 0) return null;
+
+        // 1. Cluster Y coordinates into rows and X into cols
+        const clusterCenters = (vals, gap) => {
+          const sorted = [...vals].sort((a, b) => a - b);
+          const groups = [[sorted[0]]];
+          for (let i = 1; i < sorted.length; i++) {
+            if (sorted[i] - sorted[i - 1] > gap * 0.55) groups.push([sorted[i]]);
+            else groups[groups.length - 1].push(sorted[i]);
+          }
+          return groups.map(g => g.reduce((a, b) => a + b, 0) / g.length);
+        };
+
+        const rowYs = clusterCenters(points.map(p => p.y), stepY);
+        const colXs = clusterCenters(points.map(p => p.x), stepX);
+        if (rowYs.length < 2 || colXs.length < 2) return null;
+
+        const nearestIdx = (arr, val) => {
+          let best = 0, bestD = Infinity;
+          for (let i = 0; i < arr.length; i++) {
+            const d = Math.abs(arr[i] - val);
+            if (d < bestD) { bestD = d; best = i; }
+          }
+          return best;
+        };
+
+        const cx = state.sourceWidth / 2;
+        const cy = state.sourceHeight / 2;
+        const s = Math.max(state.sourceWidth, state.sourceHeight) / 2 || 1;
+
+        // 2. Build normal equations (J^T * J) * coeff = J^T * target
+        const ATA = Array.from({ length: 6 }, () => Array(6).fill(0));
+        const ATbX = Array(6).fill(0);
+        const ATbY = Array(6).fill(0);
+        const samples = [];
+
+        for (const p of points) {
+          const r = nearestIdx(rowYs, p.y);
+          const c = nearestIdx(colXs, p.x);
+          const wx = c * divMm;
+          const wy = r * divMm;
+          const u = (p.x - cx) / s;
+          const v = (p.y - cy) / s;
+          const phi = [1, u, v, u * u, u * v, v * v];
+          samples.push({ phi, wx, wy });
+          for (let i = 0; i < 6; i++) {
+            ATbX[i] += phi[i] * wx;
+            ATbY[i] += phi[i] * wy;
+            for (let j = 0; j < 6; j++) ATA[i][j] += phi[i] * phi[j];
+          }
+        }
+
+        // Small ridge regularization for numerical stability
+        for (let i = 0; i < 6; i++) ATA[i][i] += 1e-9;
+
+        const coeffX = solveLinearSystem(ATA, ATbX);
+        const coeffY = solveLinearSystem(ATA, ATbY);
+        if (!coeffX || !coeffY) return null;
+
+        // 3. Evaluate RMS and max residual error in mm
+        let sumSq = 0, maxErr = 0;
+        for (const smp of samples) {
+          let px = 0, py = 0;
+          for (let i = 0; i < 6; i++) {
+            px += smp.phi[i] * coeffX[i];
+            py += smp.phi[i] * coeffY[i];
+          }
+          const err = Math.hypot(px - smp.wx, py - smp.wy);
+          sumSq += err * err;
+          if (err > maxErr) maxErr = err;
+        }
+        return {
+          polyModel: { cx, cy, s, coeffX, coeffY },
+          rmsMm: Math.sqrt(sumSq / samples.length),
+          maxErrMm: maxErr
+        };
+      }
+
+      // ============================================================
       // 校正儲存與管理
       // ============================================================
       function loadCalibrations() {
@@ -1221,7 +1560,7 @@
 
       function updateCalUI() {
         const c = state.activeCal;
-        el.calActiveName.textContent = c.name;
+        el.calActiveName.textContent = c.polyModel ? `${c.name} (畸變修正)` : c.name;
         el.calActiveScale.textContent = `${c.pxPerMmX.toFixed(2)} / ${c.pxPerMmY.toFixed(2)} px/mm`;
         el.calActiveRes.textContent = c.resolution;
         const errText = `${(c.errorPct || 0).toFixed(2)}%`;
@@ -1265,12 +1604,7 @@
         const deviceId = el.cameraSelect.value;
         try {
           const stream = await navigator.mediaDevices.getUserMedia({
-            video: { 
-              facingMode: { ideal: 'environment' },
-              width: { ideal: w }, 
-              height: { ideal: h }, 
-              ...(deviceId ? { deviceId: { exact: deviceId } } : {}) 
-            },
+            video: { width: { ideal: w }, height: { ideal: h }, ...(deviceId ? { deviceId: { exact: deviceId } } : {}) },
             audio: false
           });
           state.stream = stream;
@@ -1511,17 +1845,24 @@
                 drawLabel(targetCtx, `Ø ${fmtLen(diamMm)}`, sc.x, sc.y - sr - 14, color);
               }
             }
-            if (isDraft) targetCtx.setLineDash([]);
-          } else if (item.type === 'rect') {
+          } else if (item.type === 'rect' || item.type === 'calMatrix') {
             const p1 = toScreen(item.p1), p2 = toScreen(item.p2);
             const rx = Math.min(p1.x, p2.x), ry = Math.min(p1.y, p2.y);
             const rw = Math.abs(p2.x - p1.x), rh = Math.abs(p2.y - p1.y);
+            if (item.type === 'calMatrix') targetCtx.setLineDash([6, 4]);
             targetCtx.strokeRect(rx, ry, rw, rh);
-            targetCtx.fillStyle = 'rgba(45, 212, 191, 0.08)';
+            targetCtx.fillStyle = item.type === 'calMatrix' ? 'rgba(217, 70, 239, 0.08)' : 'rgba(45, 212, 191, 0.08)';
             targetCtx.fillRect(rx, ry, rw, rh);
-            const wMm = Math.abs(item.p2.x - item.p1.x) / state.activeCal.pxPerMmX;
-            const hMm = Math.abs(item.p2.y - item.p1.y) / state.activeCal.pxPerMmY;
-            drawLabel(targetCtx, `${fmtLen(wMm)} × ${fmtLen(hMm)} (${fmtArea(wMm * hMm)})`, rx + rw / 2, ry - 14, color);
+            if (item.type === 'calMatrix') {
+              targetCtx.setLineDash([]);
+              drawLabel(targetCtx, '矩陣辨識範圍 (放開後自動偵測)', rx + rw / 2, ry - 14, color);
+            } else {
+              const w1 = pixelToWorldMm(item.p1);
+              const w2 = pixelToWorldMm(item.p2);
+              const wMm = Math.abs(w2.x - w1.x);
+              const hMm = Math.abs(w2.y - w1.y);
+              drawLabel(targetCtx, `${fmtLen(wMm)} × ${fmtLen(hMm)} (${fmtArea(wMm * hMm)})`, rx + rw / 2, ry - 14, color);
+            }
           } else if (item.type === 'angle') {
             const pts = item.pts.map(toScreen);
             targetCtx.beginPath();
@@ -1592,6 +1933,29 @@
             targetCtx.restore();
           }
         }
+
+        // 6. Detected Matrix Calibration Centers Overlay
+        if (state.matrixPoints.length > 0 && !document.getElementById('matrixCalModal').classList.contains('hidden')) {
+          targetCtx.save();
+          state.matrixPoints.forEach((pt, idx) => {
+            const sp = toScreen(pt);
+            targetCtx.strokeStyle = '#e879f9';
+            targetCtx.fillStyle = '#e879f9';
+            targetCtx.lineWidth = 1.6;
+            targetCtx.beginPath();
+            targetCtx.arc(sp.x, sp.y, 4.5, 0, Math.PI * 2);
+            targetCtx.stroke();
+            targetCtx.beginPath();
+            targetCtx.moveTo(sp.x - 6, sp.y); targetCtx.lineTo(sp.x + 6, sp.y);
+            targetCtx.moveTo(sp.x, sp.y - 6); targetCtx.lineTo(sp.x, sp.y + 6);
+            targetCtx.stroke();
+            if (state.matrixPoints.length <= 64) {
+              targetCtx.font = '600 9px ui-monospace, monospace';
+              targetCtx.fillText(String(idx + 1), sp.x + 6, sp.y - 5);
+            }
+          });
+          targetCtx.restore();
+        }
       }
 
       function renderLoop() {
@@ -1636,7 +2000,8 @@
           calLine: '單線校正',
           calCircle3p: '三點圓校正',
           calDualX: '兩軸校正 (X軸)',
-          calDualY: '兩軸校正 (Y軸)'
+          calDualY: '兩軸校正 (Y軸)',
+          calMatrix: '矩陣圖自動校正'
         };
         el.statusTool.textContent = `工具: ${toolNames[tool] || tool}`;
         el.mainCanvas.style.cursor = tool === 'select' ? 'grab' : 'crosshair';
@@ -1652,6 +2017,9 @@
           el.modeBanner.classList.remove('hidden');
         } else if (tool === 'calDualY') {
           el.modeBannerText.textContent = '兩軸校正 (2/2)：請垂直拖曳量測 Y 軸標準長度';
+          el.modeBanner.classList.remove('hidden');
+        } else if (tool === 'calMatrix') {
+          el.modeBannerText.textContent = '矩陣圖校正：請拖曳框選包含多個圓點或方塊的辨識範圍';
           el.modeBanner.classList.remove('hidden');
         } else {
           el.modeBanner.classList.add('hidden');
@@ -1681,8 +2049,10 @@
               label = '三點圓: 無效';
             }
           } else if (item.type === 'rect') {
-            const wMm = Math.abs(item.p2.x - item.p1.x) / state.activeCal.pxPerMmX;
-            const hMm = Math.abs(item.p2.y - item.p1.y) / state.activeCal.pxPerMmY;
+            const w1 = pixelToWorldMm(item.p1);
+            const w2 = pixelToWorldMm(item.p2);
+            const wMm = Math.abs(w2.x - w1.x);
+            const hMm = Math.abs(w2.y - w1.y);
             label = `矩形: ${fmtLen(wMm)} × ${fmtLen(hMm)}`;
           } else if (item.type === 'angle') {
             label = `角度: ${calcAngleDeg(item.pts[0], item.pts[1], item.pts[2]).toFixed(1)}°`;
@@ -1766,8 +2136,8 @@
           return;
         }
 
-        if (['line', 'circle', 'rect', 'calLine', 'calDualX', 'calDualY'].includes(state.tool)) {
-          const color = state.tool.startsWith('cal') ? '#a78bfa' : '#38bdf8';
+        if (['line', 'circle', 'rect', 'calLine', 'calDualX', 'calDualY', 'calMatrix'].includes(state.tool)) {
+          const color = state.tool === 'calMatrix' ? '#e879f9' : (state.tool.startsWith('cal') ? '#a78bfa' : '#38bdf8');
           state.draft = { type: state.tool, p1: imgPos, p2: imgPos, color };
           el.mainCanvas.setPointerCapture(e.pointerId);
         }
@@ -1775,8 +2145,9 @@
 
       el.mainCanvas.addEventListener('pointermove', (e) => {
         let imgPos = screenToImage(e.clientX, e.clientY);
-        const mmX = imgPos.x / state.activeCal.pxPerMmX;
-        const mmY = imgPos.y / state.activeCal.pxPerMmY;
+        const wPos = pixelToWorldMm(imgPos);
+        const mmX = wPos.x;
+        const mmY = wPos.y;
         el.statusCursor.textContent = state.unit === 'um'
           ? `${(mmX * 1000).toFixed(0)}, ${(mmY * 1000).toFixed(0)} µm`
           : `${mmX.toFixed(3)}, ${mmY.toFixed(3)} mm`;
@@ -1855,6 +2226,15 @@
           document.getElementById('dualCalName').value = `雙軸校正_${state.resolution}`;
           updateDualPreview();
           document.getElementById('dualCalModal').classList.remove('hidden');
+          setTool('select');
+          return;
+        }
+
+        if (d.type === 'calMatrix') {
+          state.pendingMatrixROI = { p1: d.p1, p2: d.p2 };
+          document.getElementById('matrixCalName').value = `矩陣校正_${state.resolution}`;
+          runMatrixDetection(null);
+          document.getElementById('matrixCalModal').classList.remove('hidden');
           setTool('select');
           return;
         }
@@ -1952,6 +2332,100 @@
       el.startDualCalBtn.addEventListener('click', () => {
         if (!state.isStreaming && !state.loadedImage) return showToast('請先開啟影像或上傳圖片');
         setTool('calDualX');
+      });
+      el.startMatrixCalBtn.addEventListener('click', () => {
+        if (!state.isStreaming && !state.loadedImage) return showToast('請先開啟影像或上傳圖片');
+        setTool('calMatrix');
+      });
+
+      function updateMatrixPreview() {
+        const divMm = parseFloat(document.getElementById('matrixDivMm').value) || 0.5;
+        const sx = state.matrixStepX > 0 ? state.matrixStepX / divMm : 0;
+        const sy = state.matrixStepY > 0 ? state.matrixStepY / divMm : 0;
+        const err = (sx > 0 && sy > 0) ? Math.abs(sx - sy) / ((sx + sy) / 2) * 100 : 0;
+        document.getElementById('matrixDetectedCount').textContent = state.matrixPoints.length;
+        document.getElementById('matrixGridShape').textContent = (state.matrixRows && state.matrixCols) ? `${state.matrixRows} × ${state.matrixCols}` : '-';
+        document.getElementById('matrixPxStepX').textContent = state.matrixStepX > 0 ? state.matrixStepX.toFixed(2) : '-';
+        document.getElementById('matrixPxStepY').textContent = state.matrixStepY > 0 ? state.matrixStepY.toFixed(2) : '-';
+        document.getElementById('matrixScalePreview').textContent = (sx > 0 && sy > 0) ? `${sx.toFixed(2)} / ${sy.toFixed(2)}` : '-';
+        document.getElementById('matrixErrPreview').textContent = (sx > 0 && sy > 0) ? `${err.toFixed(2)}%` : '-';
+
+        const fit = fitMatrixPolynomial(state.matrixPoints, divMm, state.matrixStepX, state.matrixStepY);
+        if (fit) {
+          state.matrixPolyModel = fit.polyModel;
+          state.matrixRmsMm = fit.rmsMm;
+          state.matrixMaxErrMm = fit.maxErrMm;
+          document.getElementById('matrixPolyStatus').textContent = '已擬合 2 階多項式 (消除畸變/傾斜)';
+          document.getElementById('matrixRmsPreview').textContent = `${(fit.rmsMm * 1000).toFixed(1)} µm / ${(fit.maxErrMm * 1000).toFixed(1)} µm`;
+        } else {
+          state.matrixPolyModel = null;
+          state.matrixRmsMm = 0;
+          state.matrixMaxErrMm = 0;
+          document.getElementById('matrixPolyStatus').textContent = '點數不足 (需 >= 6 點)，改用平均比例尺';
+          document.getElementById('matrixRmsPreview').textContent = '-';
+        }
+      }
+
+      function runMatrixDetection(customThresh = null) {
+        if (!state.pendingMatrixROI) return;
+        const polarity = document.getElementById('matrixPolarity').value;
+        const res = detectMatrixCenters(state.pendingMatrixROI, polarity, customThresh);
+        state.matrixPoints = res.points;
+        state.matrixStepX = res.stepX;
+        state.matrixStepY = res.stepY;
+        state.matrixRows = res.rows;
+        state.matrixCols = res.cols;
+        if (customThresh === null && res.thresh !== undefined) {
+          document.getElementById('matrixThreshSlider').value = res.thresh;
+          document.getElementById('matrixThreshLabel').textContent = `自動 (${res.thresh})`;
+        } else if (customThresh !== null) {
+          document.getElementById('matrixThreshLabel').textContent = String(customThresh);
+        }
+        updateMatrixPreview();
+      }
+
+      document.getElementById('matrixPolarity').addEventListener('change', () => runMatrixDetection(null));
+      document.getElementById('matrixDivMm').addEventListener('input', updateMatrixPreview);
+      document.getElementById('matrixThreshSlider').addEventListener('input', (e) => {
+        runMatrixDetection(Number(e.target.value));
+      });
+      document.getElementById('matrixRedetectBtn').addEventListener('click', () => {
+        runMatrixDetection(Number(document.getElementById('matrixThreshSlider').value));
+      });
+      const closeMatrixModal = () => {
+        document.getElementById('matrixCalModal').classList.add('hidden');
+        state.matrixPoints = [];
+      };
+      document.getElementById('matrixCalCancel').addEventListener('click', closeMatrixModal);
+      document.getElementById('matrixCalCloseX').addEventListener('click', closeMatrixModal);
+      document.getElementById('matrixCalSave').addEventListener('click', () => {
+        const divMm = parseFloat(document.getElementById('matrixDivMm').value);
+        if (!divMm || divMm <= 0) return showToast('請輸入大於 0 的 DIV 間距');
+        if (state.matrixStepX <= 0 || state.matrixStepY <= 0) {
+          return showToast('偵測到的點數不足以計算 X/Y 間距，請調整框選範圍或敏感度');
+        }
+        const name = document.getElementById('matrixCalName').value.trim() || `矩陣校正_${state.resolution}`;
+        const sx = state.matrixStepX / divMm;
+        const sy = state.matrixStepY / divMm;
+        const err = Math.abs(sx - sy) / ((sx + sy) / 2) * 100;
+        const entry = {
+          id: 'cal_' + Date.now(),
+          name,
+          pxPerMmX: sx,
+          pxPerMmY: sy,
+          errorPct: err,
+          polyModel: state.matrixPolyModel || null,
+          rmsMm: state.matrixRmsMm || 0,
+          resolution: state.resolution,
+          date: new Date().toLocaleDateString('zh-TW')
+        };
+        state.calibrations.unshift(entry);
+        state.activeCal = entry;
+        saveCalibrationsToStorage();
+        updateCalUI();
+        closeMatrixModal();
+        const modeTxt = entry.polyModel ? `2階畸變修正，RMS ${(entry.rmsMm * 1000).toFixed(1)} µm` : `誤差 ${err.toFixed(2)}%`;
+        showToast(`矩陣校正已套用 (${state.matrixRows}×${state.matrixCols}，${modeTxt})`);
       });
       document.getElementById('lineCalCancel').addEventListener('click', () => document.getElementById('lineCalModal').classList.add('hidden'));
       document.getElementById('lineCalSave').addEventListener('click', () => {
